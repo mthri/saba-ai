@@ -1,4 +1,5 @@
-// Target: ESP32 Dev Module (30-Pin) | Core: esp32 by Espressif
+// Target: ESP32-S3 SuperMini (ESP32-S3FH4R2) | Core: esp32 by Espressif
+// (Also retains fallback pin mapping for legacy 30-Pin ESP32 Dev Module)
 // Protocol: RoboDesk Protocol (RDP) v1.0
 // Architecture: Dual-Core FreeRTOS (Audio I2S RX/TX + OLED Face Engine + WebSocket RPC)
 
@@ -21,14 +22,33 @@
 #include "soc/soc.h"
 #include "soc/rtc_cntl_reg.h"
 
-#define FIRMWARE_VERSION "rtos-1.0.0"
+#define FIRMWARE_VERSION "rtos-1.0.1"
 #define RDP_VERSION      "1.0"
 
 // --- Default Provisioning AP Credentials ---
 const char* AP_SSID = "RoboDesk-Setup";
 const char* AP_PASS = "12345678";
 
-// --- Hardware Pin Definitions (Optimized Breadboard Layout) ---
+// --- Hardware Pin Definitions ---
+#if defined(CONFIG_IDF_TARGET_ESP32S3)
+// ESP32-S3 SuperMini (18-Pin Edge Header Layout)
+// OLED SSD1306 (I2C, Native S3 SDA/SCL defaults)
+#define PIN_OLED_SDA    8
+#define PIN_OLED_SCL    9
+
+// INMP441 Microphone (I2S Port 0 RX)
+#define I2S_MIC_PORT    I2S_NUM_0
+#define PIN_MIC_WS      11
+#define PIN_MIC_SCK     12
+#define PIN_MIC_SD      13
+
+// MAX98357A Speaker Amplifier (I2S Port 1 TX, 5V Rail)
+#define I2S_SPK_PORT    I2S_NUM_1
+#define PIN_SPK_LRC     4
+#define PIN_SPK_BCLK    5
+#define PIN_SPK_DIN     6
+#else
+// Legacy 30-Pin ESP32 Dev Module (ESP32-D0WD-V3)
 // Side 1 (3.3V Rail): OLED SSD1306
 #define PIN_OLED_SDA    22
 #define PIN_OLED_SCL    21
@@ -44,6 +64,7 @@ const char* AP_PASS = "12345678";
 #define PIN_SPK_LRC     27
 #define PIN_SPK_BCLK    26
 #define PIN_SPK_DIN     25
+#endif
 
 // --- Audio & Buffer Tuning ---
 #define SAMPLE_RATE           16000
@@ -54,8 +75,8 @@ const char* AP_PASS = "12345678";
 #define SPK_RING_BYTES        24576     // ~768ms jitter buffer
 #define SPK_CHUNK_FRAMES      256       // 16ms per I2S write
 #define SPK_PREBUFFER_BYTES   4096      // 128ms pre-buffer threshold
-#define SPK_TAIL_FLUSH_MS     60        // auto-flush tail timeout
-#define SPK_MUTE_HOLD_MS      150       // hold mic muted after last speaker write
+#define SPK_TAIL_FLUSH_MS     60        // Auto-flush tail timeout
+#define SPK_MUTE_HOLD_MS      150       // Hold mic muted after last speaker write
 #define TONE_FADE_FRAMES      64        // 4ms envelope fade to prevent clicks
 #define TELEMETRY_INTERVAL_MS 2000      // Periodic telemetry interval
 
@@ -411,7 +432,6 @@ private:
                 spkPlaying = true;
                 size_t frames = min((size_t)toneLeft, (size_t)SPK_CHUNK_FRAMES);
                 uint32_t startPos = toneTotal - toneLeft;
-                int64_sumSq:
                 int64_t sumSq = 0;
                 float volScale = masterVolume;
                 for (size_t i = 0; i < frames; i++) {
@@ -575,19 +595,19 @@ bool isGyroPresent() {
 }
 
 bool isUltrasonicPresent() {
-    #if defined(PIN_US_TRIG) && defined(PIN_US_ECHO)
-        pinMode(PIN_US_TRIG, OUTPUT);
-        pinMode(PIN_US_ECHO, INPUT);
-        digitalWrite(PIN_US_TRIG, LOW);
-        delayMicroseconds(2);
-        digitalWrite(PIN_US_TRIG, HIGH);
-        delayMicroseconds(10);
-        digitalWrite(PIN_US_TRIG, LOW);
-        long duration = pulseIn(PIN_US_ECHO, HIGH, 10000);
-        return (duration > 0);
-    #else
-        return false;
-    #endif
+#if defined(PIN_US_TRIG) && defined(PIN_US_ECHO)
+    pinMode(PIN_US_TRIG, OUTPUT);
+    pinMode(PIN_US_ECHO, INPUT);
+    digitalWrite(PIN_US_TRIG, LOW);
+    delayMicroseconds(2);
+    digitalWrite(PIN_US_TRIG, HIGH);
+    delayMicroseconds(10);
+    digitalWrite(PIN_US_TRIG, LOW);
+    long duration = pulseIn(PIN_US_ECHO, HIGH, 10000);
+    return (duration > 0);
+#else
+    return false;
+#endif
 }
 
 // ============================================================================
@@ -696,15 +716,12 @@ private:
         }
 
         if (currentExp == Expression::THINKING) {
-            // Thoughtful dynamic saccades & drifting gaze
             targetOffsetX = -7.0f + 4.5f * sinf((float)now * 0.003f);
             targetOffsetY = -3.5f + 1.8f * cosf((float)now * 0.002f);
         } else if (currentExp == Expression::TALKING) {
-            // Lively speaking eye movement
             targetOffsetX = 2.0f * sinf((float)now * 0.004f);
             targetOffsetY = 1.0f * cosf((float)now * 0.003f);
         } else if (currentExp == Expression::SINGING) {
-            // Joyful melodic sway: head/eyes rhythmically swaying to the rhythm of the music
             targetOffsetX = 4.5f * sinf((float)now * 0.005f);
             targetOffsetY = 2.0f * fabsf(sinf((float)now * 0.005f)) - 1.0f;
         }
@@ -747,28 +764,25 @@ private:
                 drawThickLine(rx - bw, 4, rx + bw, 4, 3);
                 break;
 
-            case Expression::TALKING:
-                {
-                    int16_t browOffset = isSpeakerPlaying ? (int16_t)(smoothedAudioLevel * 3.0f) : 0;
-                    drawThickLine(lx - bw, 10 - browOffset, lx + bw, 8, 2);
-                    drawThickLine(rx - bw, 8, rx + bw, 10 - browOffset, 2);
-                }
+            case Expression::TALKING: {
+                int16_t browOffset = isSpeakerPlaying ? (int16_t)(smoothedAudioLevel * 3.0f) : 0;
+                drawThickLine(lx - bw, 10 - browOffset, lx + bw, 8, 2);
+                drawThickLine(rx - bw, 8, rx + bw, 10 - browOffset, 2);
                 break;
+            }
 
-            case Expression::SINGING:
-                {
-                    int16_t beatOffset = (int16_t)(sinf((float)millis() * 0.005f) * 1.5f);
-                    drawThickLine(lx - bw, 11 + beatOffset, lx, 6 + beatOffset, 2);
-                    drawThickLine(lx, 6 + beatOffset, lx + bw, 10 + beatOffset, 2);
-                    drawThickLine(rx - bw, 10 - beatOffset, rx, 6 - beatOffset, 2);
-                    drawThickLine(rx, 6 - beatOffset, rx + bw, 11 - beatOffset, 2);
-                }
+            case Expression::SINGING: {
+                int16_t beatOffset = (int16_t)(sinf((float)millis() * 0.005f) * 1.5f);
+                drawThickLine(lx - bw, 11 + beatOffset, lx, 6 + beatOffset, 2);
+                drawThickLine(lx, 6 + beatOffset, lx + bw, 10 + beatOffset, 2);
+                drawThickLine(rx - bw, 10 - beatOffset, rx, 6 - beatOffset, 2);
+                drawThickLine(rx, 6 - beatOffset, rx + bw, 11 - beatOffset, 2);
                 break;
+            }
         }
     }
 
     void drawThinkingDots(uint32_t now) {
-        // Animated bouncing thought dots between eyebrows
         for (int i = 0; i < 3; i++) {
             float phase = sinf(((float)now * 0.007f) - ((float)i * 0.95f));
             int16_t dotY = 8 + (int16_t)(phase * 3.0f);
@@ -780,82 +794,59 @@ private:
     void drawMouth(uint32_t now) {
         if (currentExp == Expression::SLEEPY) return;
 
-        int16_t mx = 64; // horizontal center
-        int16_t my = 55; // vertical center below eyes
+        int16_t mx = 64;
+        int16_t my = 55;
 
         if (currentExp == Expression::SINGING) {
             if (isSpeakerPlaying && smoothedAudioLevel > 0.015f) {
-                // Singing mouth: open rounded cavity with dynamic vibrato oscillation
                 float vibrato = 0.5f + 0.5f * sinf((float)now * 0.022f);
                 float openness = constrain(smoothedAudioLevel * 2.2f + vibrato * 0.35f, 0.20f, 1.0f);
-                int16_t mouthW = 12 + (int16_t)(openness * 12.0f);
-                int16_t mouthH = 5 + (int16_t)(openness * 9.0f);
-                mouthW = constrain(mouthW, 10, 24);
-                mouthH = constrain(mouthH, 4, 14);
-                int16_t radius = mouthH / 2;
-                if (radius < 2) radius = 2;
+                int16_t mouthW = constrain(12 + (int16_t)(openness * 12.0f), 10, 24);
+                int16_t mouthH = constrain(5 + (int16_t)(openness * 9.0f), 4, 14);
+                int16_t radius = max((int16_t)2, (int16_t)(mouthH / 2));
 
-                // Outer lips
                 display.fillRoundRect(mx - (mouthW / 2), my - (mouthH / 2), mouthW, mouthH, radius, SSD1306_WHITE);
-
-                // Inner cavity
                 if (mouthH >= 6 && mouthW >= 12) {
                     int16_t inW = mouthW - 4;
                     int16_t inH = mouthH - 2;
-                    int16_t inR = inH / 2;
-                    if (inR < 1) inR = 1;
+                    int16_t inR = max((int16_t)1, (int16_t)(inH / 2));
                     display.fillRoundRect(mx - (inW / 2), my - (inH / 2), inW, inH, inR, SSD1306_BLACK);
                 }
             } else {
-                // Cheerful melodic 'o' mouth when paused/quiet
                 display.drawCircle(mx, my, 4, SSD1306_WHITE);
             }
             return;
         }
 
-        // Mouth movement animation MUST ONLY play when audio is actively outputting to the speaker
         bool isTalking = isSpeakerPlaying && (currentExp != Expression::THINKING) && (smoothedAudioLevel > 0.015f);
 
         if (isTalking) {
-            // Syllabic oscillation (~3.8 Hz) modulated by smooth audio volume
             float syllableWave = 0.5f + 0.5f * sinf((float)now * 0.024f);
             float openness = constrain(smoothedAudioLevel * 1.8f + syllableWave * 0.35f * (smoothedAudioLevel > 0.02f ? 1.0f : 0.0f), 0.0f, 1.0f);
 
             if (openness < 0.08f) {
-                // Brief pause between words: neat subtle closed line
                 display.drawFastHLine(mx - 4, my, 8, SSD1306_WHITE);
             } else {
-                int16_t mouthW = 10 + (int16_t)(openness * 12.0f);
-                int16_t mouthH = 3 + (int16_t)(openness * 7.0f);
-                mouthW = constrain(mouthW, 8, 22);
-                mouthH = constrain(mouthH, 2, 10);
-                int16_t radius = mouthH / 2;
-                if (radius < 1) radius = 1;
+                int16_t mouthW = constrain(10 + (int16_t)(openness * 12.0f), 8, 22);
+                int16_t mouthH = constrain(3 + (int16_t)(openness * 7.0f), 2, 10);
+                int16_t radius = max((int16_t)1, (int16_t)(mouthH / 2));
 
-                // Outer lips
                 display.fillRoundRect(mx - (mouthW / 2), my - (mouthH / 2), mouthW, mouthH, radius, SSD1306_WHITE);
-
-                // Inner mouth cavity when open enough for expressive cartoon articulation
                 if (mouthH >= 5 && mouthW >= 12) {
                     int16_t inW = mouthW - 4;
                     int16_t inH = mouthH - 2;
-                    int16_t inR = inH / 2;
-                    if (inR < 1) inR = 1;
+                    int16_t inR = max((int16_t)1, (int16_t)(inH / 2));
                     display.fillRoundRect(mx - (inW / 2), my - (inH / 2), inW, inH, inR, SSD1306_BLACK);
                 }
             }
         } else if (currentExp == Expression::HAPPY) {
-            // Cute cheerful smile curve
             display.drawCircle(mx, my - 2, 5, SSD1306_WHITE);
             display.fillRect(mx - 7, my - 7, 14, 5, SSD1306_BLACK);
         } else if (currentExp == Expression::SURPRISED) {
-            // Cute surprised round 'o' mouth
             display.drawCircle(mx, my, 3, SSD1306_WHITE);
         } else if (currentExp == Expression::THINKING) {
-            // Cute pensive smirk line (steady, absolutely no talking animation)
             display.drawLine(mx - 4, my + 1, mx + 4, my - 1, SSD1306_WHITE);
         } else {
-            // Expression::NORMAL (attentive listening / neutral friendly mouth)
             display.drawFastHLine(mx - 4, my, 8, SSD1306_WHITE);
             display.drawPixel(mx - 5, my - 1, SSD1306_WHITE);
             display.drawPixel(mx + 4, my - 1, SSD1306_WHITE);
@@ -889,12 +880,10 @@ private:
     void drawNoteGlyph(int16_t nx, int16_t ny, bool isDouble) {
         if (ny < 2 || ny > 60 || nx < 2 || nx > 124) return;
         if (!isDouble) {
-            // Single musical note ♪
             display.fillCircle(nx, ny, 2, SSD1306_WHITE);
             display.drawFastVLine(nx + 2, ny - 6, 7, SSD1306_WHITE);
             display.drawLine(nx + 2, ny - 6, nx + 5, ny - 4, SSD1306_WHITE);
         } else {
-            // Double musical note ♫
             display.fillCircle(nx, ny, 2, SSD1306_WHITE);
             display.fillCircle(nx + 6, ny - 1, 2, SSD1306_WHITE);
             display.drawFastVLine(nx + 2, ny - 6, 7, SSD1306_WHITE);
@@ -905,7 +894,6 @@ private:
     }
 
     void drawMusicNotes(uint32_t now) {
-        // Fullscreen dynamic musical notes floating upwards across 128x64 display
         const int numNotes = 5;
         const int16_t baseXs[numNotes]   = { 16, 40, 64, 88, 112 };
         const uint32_t periods[numNotes] = { 2800, 3400, 2600, 3100, 2900 };
@@ -944,9 +932,7 @@ private:
         }
         if (h < 2) h = 2;
 
-        int16_t radius = min(w, h) / 3;
-        if (radius < 2) radius = 2;
-
+        int16_t radius = max((int16_t)2, (int16_t)(min(w, h) / 3));
         display.fillRoundRect(x0, y0, w, h, radius, SSD1306_WHITE);
 
         if ((currentExp == Expression::HAPPY || currentExp == Expression::SINGING) && !isBlinking) {
@@ -986,8 +972,8 @@ private:
         autonomousGaze = (exp == Expression::NORMAL);
         switch (exp) {
             case Expression::NORMAL:
-                targetWidth  = defaultWidth;   // 30
-                targetHeight = defaultHeight;  // 34
+                targetWidth  = defaultWidth;
+                targetHeight = defaultHeight;
                 break;
             case Expression::HAPPY:
                 targetWidth  = 32.0f;
@@ -1059,6 +1045,7 @@ public:
     }
 
     void startTask() {
+        if (!oledReady) return;
         xTaskCreatePinnedToCore(faceTaskEntry, "faceTask", 4096, this, 1, NULL, 1);
     }
 
@@ -1189,20 +1176,20 @@ public:
             canonical = "singing";
         }
 
-        xSemaphoreTake(drawMutex, portMAX_DELAY);
+        if (drawMutex) xSemaphoreTake(drawMutex, portMAX_DELAY);
         applyExpression(target);
         expExpireMs = (durationMs > 0) ? (millis() + durationMs) : 0;
-        xSemaphoreGive(drawMutex);
+        if (drawMutex) xSemaphoreGive(drawMutex);
         return canonical;
     }
 
     void setGaze(float normX, float normY, uint32_t holdMs = 0) {
-        xSemaphoreTake(drawMutex, portMAX_DELAY);
+        if (drawMutex) xSemaphoreTake(drawMutex, portMAX_DELAY);
         autonomousGaze = false;
         targetOffsetX  = constrain(normX, -1.0f, 1.0f) * 10.0f;
         targetOffsetY  = constrain(normY, -1.0f, 1.0f) * 4.0f;
         gazeExpireMs   = (holdMs > 0) ? (millis() + holdMs) : 0;
-        xSemaphoreGive(drawMutex);
+        if (drawMutex) xSemaphoreGive(drawMutex);
     }
 
     void triggerBlink() {
@@ -1216,8 +1203,8 @@ public:
     }
 
     void setSpeakerState(bool isPlaying, float level) {
-        isSpeakerPlaying   = isPlaying;
-        currentAudioLevel  = isPlaying ? constrain(level, 0.0f, 1.0f) : 0.0f;
+        isSpeakerPlaying  = isPlaying;
+        currentAudioLevel = isPlaying ? constrain(level, 0.0f, 1.0f) : 0.0f;
     }
 
     void setStatusFlags(bool wsConnected, bool micStreaming) {
@@ -1262,7 +1249,6 @@ public:
         curOffsetY = lerp(curOffsetY, targetOffsetY, smoothFactor);
         curWidth   = lerp(curWidth, targetWidth, smoothFactor);
 
-        // Exponential moving average smoothing for speaker audio
         float targetLevel = isSpeakerPlaying ? currentAudioLevel : 0.0f;
         smoothedAudioLevel = lerp(smoothedAudioLevel, targetLevel, 0.35f);
 
@@ -1274,7 +1260,6 @@ public:
         display.clearDisplay();
 
         if (currentExp == Expression::SINGING) {
-            // When song/music is playing: ONLY musical notes are displayed on screen!
             drawMusicNotes(now);
             display.display();
             xSemaphoreGive(drawMutex);
@@ -1296,7 +1281,6 @@ public:
         int16_t rw = (int16_t)curWidth;
         int16_t rh = (int16_t)curHeight;
 
-        // Display IP address when connected to Wi-Fi but disconnected from server
         if (WiFi.status() == WL_CONNECTED && !isNetworkConnected && localIpStr.length() > 0) {
             display.setTextSize(1);
             display.setTextColor(SSD1306_WHITE);
@@ -1396,11 +1380,11 @@ void handleWebRoot() {
 }
 
 void handleWebSave() {
-    String ssid  = webServer.arg("ssid");
-    String pass  = webServer.arg("pass");
-    String ip    = webServer.arg("host_ip");
+    String ssid   = webServer.arg("ssid");
+    String pass   = webServer.arg("pass");
+    String ip     = webServer.arg("host_ip");
     uint16_t port = (uint16_t)webServer.arg("host_port").toInt();
-    String devId = webServer.arg("dev_id");
+    String devId  = webServer.arg("dev_id");
 
     if (port == 0) port = 8765;
     if (devId.isEmpty()) devId = "robo-desk-01";
@@ -1428,6 +1412,7 @@ void enterConfigMode() {
     WiFi.disconnect(true);
     delay(100);
     WiFi.mode(WIFI_AP);
+    WiFi.setTxPower(WIFI_POWER_8_5dBm); // Reduce peak RF current draw on S3 SuperMini
     WiFi.softAP(AP_SSID, AP_PASS);
 
     IPAddress apIp = WiFi.softAPIP();
@@ -1503,7 +1488,7 @@ void sendSystemHello() {
     dataDoc["firmware"]  = FIRMWARE_VERSION;
 
     JsonObject hw = dataDoc["hardware"].to<JsonObject>();
-    hw["chip"]      = "ESP32-D0WD-V3";
+    hw["chip"]      = ESP.getChipModel();
     hw["display"]   = face.oledReady ? "ssd1306_128x64" : "none";
     hw["audio_in"]  = audio.micReady ? "inmp441_pcm16_16khz" : "none";
     hw["audio_out"] = audio.spkReady ? "max98357a_pcm16_16khz" : "none";
@@ -1577,7 +1562,7 @@ static size_t decodeHex(const char* input, uint8_t* output, size_t maxLen) {
     size_t inLen = strlen(input);
     size_t outIdx = 0;
     for (size_t i = 0; i + 1 < inLen && outIdx < maxLen; i += 2) {
-        char c1 = input[i], c2 = input[i+1];
+        char c1 = input[i], c2 = input[i + 1];
         auto hexVal = [](char c) -> int {
             if (c >= '0' && c <= '9') return c - '0';
             if (c >= 'a' && c <= 'f') return c - 'a' + 10;
@@ -1609,7 +1594,6 @@ void handleRdpJsonMessage(uint8_t* payload, size_t length) {
     JsonDocument resultDoc;
     resultDoc.to<JsonObject>();
 
-    // --- 1. System Namespace ---
     if (strcmp(method, "system.ping") == 0) {
         resultDoc["timestamp"] = millis();
         sendRdpResponseOk(reqId, resultDoc);
@@ -1651,8 +1635,6 @@ void handleRdpJsonMessage(uint8_t* payload, size_t length) {
         resultDoc["rebooting_in_ms"] = delayMs;
         sendRdpResponseOk(reqId, resultDoc);
     }
-
-    // --- 2. Hardware Power Control Namespace ---
     else if (strcmp(method, "hardware.set_power_state") == 0) {
         const char* mod = params["module"] | "";
         bool enabled    = params["enabled"] | true;
@@ -1675,8 +1657,6 @@ void handleRdpJsonMessage(uint8_t* payload, size_t length) {
         resultDoc["state"]  = enabled ? "active" : "suspended";
         sendRdpResponseOk(reqId, resultDoc);
     }
-
-    // --- 3. Face & Animation Namespace ---
     else if (strcmp(method, "face.set_expression") == 0) {
         const char* name  = params["name"] | "normal";
         uint32_t duration = params["duration_ms"] | 0;
@@ -1698,8 +1678,6 @@ void handleRdpJsonMessage(uint8_t* payload, size_t length) {
         resultDoc["blinked"] = true;
         sendRdpResponseOk(reqId, resultDoc);
     }
-
-    // --- 4. Full-Screen Text Display Namespace ---
     else if (strcmp(method, "display.show_text") == 0) {
         String title       = params["title"] | "";
         String body        = params["body"] | "";
@@ -1745,8 +1723,6 @@ void handleRdpJsonMessage(uint8_t* payload, size_t length) {
         resultDoc["screen_state"] = "face_active";
         sendRdpResponseOk(reqId, resultDoc);
     }
-
-    // --- 5. Audio Subsystem Namespace ---
     else if (strcmp(method, "audio.set_mic_capture") == 0) {
         bool stream = params["stream"] | false;
         if (stream && !audio.micPowerEnabled) {
@@ -1828,6 +1804,7 @@ void startNormalOperation() {
 
     face.renderBootConnecting(cfg.data.wifiSsid);
     WiFi.mode(WIFI_STA);
+    WiFi.setTxPower(WIFI_POWER_8_5dBm); // Reduce peak RF current draw on S3 SuperMini
     WiFi.setSleep(false);
     WiFi.begin(cfg.data.wifiSsid.c_str(), cfg.data.wifiPass.c_str());
 
@@ -1848,7 +1825,6 @@ void startNormalOperation() {
     String myIp = WiFi.localIP().toString();
     Serial.printf("[WIFI] Connected! Local IP: %s | RSSI: %d dBm\n", myIp.c_str(), WiFi.RSSI());
 
-    // Safely start web portal after Wi-Fi is fully established with an IP address
     webServer.on("/", HTTP_GET, handleWebRoot);
     webServer.on("/save", HTTP_POST, handleWebSave);
     webServer.begin();
@@ -2017,21 +1993,39 @@ void pumpMicToNetwork() {
 // Main Setup & Loop
 // ============================================================================
 void setup() {
-    WRITE_PERI_REG(RTC_CNTL_BROWN_OUT_REG, 0);
+    // Safely clear only the BOD enable bit without touching other RTC bits
+    REG_CLR_BIT(RTC_CNTL_BROWN_OUT_REG, RTC_CNTL_BROWN_OUT_ENA);
 
     Serial.begin(115200);
-    delay(1500);
+#if defined(CONFIG_IDF_TARGET_ESP32S3) && ARDUINO_USB_CDC_ON_BOOT
+    Serial.setTxTimeoutMs(0); // Prevent USB CDC blocking when powered without Serial Monitor
+#endif
+    delay(2000);
     Serial.println("\n=== AI RoboDesk Companion (RDP v1.0 Full Firmware) ===");
+    Serial.flush();
 
-    face.begin();
-    face.startTask();
+    Serial.println("[BOOT] Initializing OLED...");
+    Serial.flush();
+    if (face.begin()) {
+        face.startTask();
+        Serial.println("[BOOT] OLED ready.");
+    } else {
+        Serial.println("[BOOT] OLED not detected (continuing headless).");
+    }
+
+    Serial.println("[BOOT] Initializing Audio I2S...");
+    Serial.flush();
     audio.begin();
+
+    Serial.println("[BOOT] Loading NVS config...");
+    Serial.flush();
     cfg.load();
 
     printHelp();
 
     if (!cfg.data.configured || cfg.data.wifiSsid.isEmpty()) {
         Serial.println("[BOOT] No Wi-Fi config found in NVS. Starting Hotspot Portal...");
+        Serial.flush();
         enterConfigMode();
     } else {
         face.setExpressionByName("happy");

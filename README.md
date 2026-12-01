@@ -1,6 +1,6 @@
 # Saba AI (RoboDesk) 🤖🎙️
 
-**Saba AI (RoboDesk)** is an intelligent, voice-interactive desk companion robot. It combines custom ESP32 dual-core FreeRTOS embedded firmware with two interchangeable, fully supported host AI brain implementations:
+**Saba AI (RoboDesk)** is an intelligent, voice-interactive desk companion robot. It combines custom ESP32-S3 SuperMini dual-core FreeRTOS embedded firmware with two interchangeable, fully supported host AI brain implementations:
 1. **Python Host Brain (Desktop / Linux / Server):** Local/offline-capable pipeline with ultra-optimized Sherpa-ONNX streaming Wake-Word engine ("صبا", ~1% single-core CPU), Shenava ASR (NeMo), Ollama/OpenAI LLM, Pocket-TTS (Persian synthesis), Silero VAD, SQLite conversation persistence, and server-side Persian/Arabic OLED typography rendering.
 2. **Android Host App (Mobile / Tablet):** Native modern Android application (Jetpack Compose) featuring an embedded RFC-6455 WebSocket host server, on-device Silero VAD & Sherpa-ONNX wake-word engine, direct multimodal audio-to-LLM pipeline (Gemini / OpenAI), Walkie-Talkie mode, live robot microphone eavesdropping, interactive 2D eye gaze control, and live hardware diagnostics.
 
@@ -10,7 +10,7 @@ Both hosts run the unified **RoboDesk Protocol (RDP v1.0)** over WebSockets (`ws
 
 ## 🇮🇷 خلاصه معرفی پروژه (Persian Overview)
 
-**صبا (Saba AI / RoboDesk)** یک ربات دستیار رومیزی هوشمند و تعاملی صوتی است. بخش سخت‌افزاری بر پایه میکروکنترلر دوهسته‌ای ESP32 و سیستم‌عامل بی‌درنگ FreeRTOS پیاده‌سازی شده و از طریق وب‌سوکت دوطرفه با هسته هوش مصنوعی (Host Brain) ارتباط برقرار می‌کند.
+**صبا (Saba AI / RoboDesk)** یک ربات دستیار رومیزی هوشمند و تعاملی صوتی است. بخش سخت‌افزاری بر پایه میکروکنترلر دوهسته‌ای ESP32-S3 SuperMini و سیستم‌عامل بی‌درنگ FreeRTOS پیاده‌سازی شده و از طریق وب‌سوکت دوطرفه با هسته هوش مصنوعی (Host Brain) ارتباط برقرار می‌کند.
 
 پروژه صبا از دو نوع میزبان (Host) قدرتمند پشتیبانی می‌کند:
 1. **سرور پایتون (Python Host Brain):** مناسب اجرا روی لینوکس، ویندوز و سیستم‌های رومیزی، دارای موتور بومی و بهینه‌سازی‌شده تشخیص کلمه کلیدی «صبا» با Sherpa-ONNX (تک‌تردی و مصرف پردازنده ۱.۴٪ با پاسخ‌دهی آنی بدون نیاز به فراخوانی ASR در بیدارباش)، پایپ‌لاین تشخیص گفتار فارسی (Shenava ASR)، مدل‌های زبانی محلی (Ollama) یا ابری، موتور سنتز صدای فارسی (Pocket-TTS)، سیستم ذخیره‌سازی تاریخچه مکالمات در SQLite و ماژول رندر اختصاصی فونت‌های فارسی روی نمایشگر OLED با بیت‌مپ مونوکروم.
@@ -20,7 +20,7 @@ Both hosts run the unified **RoboDesk Protocol (RDP v1.0)** over WebSockets (`ws
 
 ## 🌟 Key Features
 
-### 1. Embedded Robot Firmware (ESP32)
+### 1. Embedded Robot Firmware (ESP32-S3 SuperMini)
 - **Procedural Facial Animation Engine:**
   - 0.96" SSD1306 128x64 OLED display driven over I2C at 400 kHz.
   - Procedural eye states (`normal`, `happy`, `surprised`, `sleepy`, `thinking`, `talking`, `singing`).
@@ -84,9 +84,9 @@ Both hosts run the unified **RoboDesk Protocol (RDP v1.0)** over WebSockets (`ws
  │             │ I2S0 RX                  │ I2C                ▲ I2S1 TX  │
  │             ▼                          ▼                    │          │
  │      ┌──────────────────────────────────────────────────────────┐      │
- │      │           ESP32 Dual-Core Dev Module (FreeRTOS)          │      │
- │      │         - Core 0: I2S DMA Audio Buffers & Mute Ctrl      │      │
- │      │         - Core 1: OLED Face Engine & WebSockets          │      │
+ │      │        ESP32-S3 SuperMini Dual-Core (FreeRTOS)          │      │
+ │      │         - Core 1: I2S DMA, Audio & OLED Face Engine     │      │
+ │      │         - Core 0: Wi-Fi / WebSocket Stack (RDP v1.0)    │      │
  │      └─────────────────────────────┬────────────────────────────┘      │
  └────────────────────────────────────┼───────────────────────────────────┘
                                       │
@@ -116,22 +116,24 @@ Both hosts run the unified **RoboDesk Protocol (RDP v1.0)** over WebSockets (`ws
 
 ---
 
-## 🔌 Hardware Connections Summary
+## 🔌 Hardware Connections Summary (ESP32-S3 SuperMini)
 
-| Module | Pin Label | ESP32 GPIO | Bus / Signal | Description |
+| Module | Pin Label | ESP32-S3 GPIO / Pin | Bus / Signal | Description |
 | :--- | :--- | :--- | :--- | :--- |
-| **SSD1306 OLED** | SDA | **GPIO 22** | I2C Data | 128x64 Monochrome Display |
-| | SCL | **GPIO 21** | I2C Clock | Clocked at 400 kHz |
-| **INMP441 Mic** | WS | **GPIO 19** | I2S0 Word Select | Frame clock (16 kHz) |
-| | SCK | **GPIO 18** | I2S0 Clock | Continuous bit clock |
-| | SD | **GPIO 23** | I2S0 Serial Data | Mic audio input to ESP32 |
-| | L/R | GND | Channel Select | Left channel (tied to GND) |
-| **MAX98357A Amp** | LRC | **GPIO 27** | I2S1 Word Select | Frame clock |
-| | BCLK | **GPIO 26** | I2S1 Bit Clock | Bit clock |
-| | DIN | **GPIO 25** | I2S1 Serial Data | Audio data output from ESP32 |
-| | VIN | 5V / VIN | Power (5V Rail) | Clean 5V power supply |
+| **SSD1306 OLED** | VCC | **3V3** | Power (3.3V Rail) | Strictly 3.3V (never 5V) |
+| | SDA | **GPIO 8** | I2C Data | 128x64 Monochrome Display (Native S3 SDA) |
+| | SCL | **GPIO 9** | I2C Clock | Clocked at 400 kHz (Native S3 SCL) |
+| **INMP441 Mic** | VDD | **3V3** | Power (3.3V Rail) | Strictly 3.3V (max 3.6V) |
+| | WS | **GPIO 11** | I2S0 Word Select | Frame clock (16 kHz) |
+| | SCK | **GPIO 12** | I2S0 Clock | Continuous bit clock |
+| | SD | **GPIO 13** | I2S0 Serial Data | Mic audio input to ESP32-S3 |
+| | L/R | **GND** | Channel Select | Left channel (tied to GND) |
+| **MAX98357A Amp** | LRC | **GPIO 4** | I2S1 Word Select | Frame clock |
+| | BCLK | **GPIO 5** | I2S1 Bit Clock | Bit clock |
+| | DIN | **GPIO 6** | I2S1 Serial Data | Audio data output from ESP32-S3 |
+| | VIN | **5V** | Power (5V VBUS Rail) | Direct USB 5V power supply (never 3.3V) |
 
-> 📖 For full electrical schematics, power decoupling guidelines, and audio layout recommendations, see [HARDWARE.md](HARDWARE.md).
+> 📖 For the full 18-pin SuperMini layout, reserved pins (`GPIO 3`, `43/44`, `48`), power decoupling guidelines, and wiring diagrams, see [HARDWARE.md](HARDWARE.md).
 
 ---
 
@@ -146,7 +148,7 @@ saba-ai/
 ├── pyproject.toml          # Modern Python packaging configuration
 ├── firmware/
 │   └── esp32/
-│       └── esp32.ino       # Dual-core FreeRTOS ESP32 firmware (I2S DMA, OLED face, RDP v1.0)
+│       └── esp32.ino       # Dual-core FreeRTOS ESP32-S3 SuperMini firmware (I2S DMA, OLED face, RDP v1.0)
 ├── android/                # Native Android Mobile Host Application (Jetpack Compose)
 │   ├── app/
 │   │   ├── src/main/
@@ -213,14 +215,21 @@ saba-ai/
 
 ## 🚀 Quick Start
 
-### 1. Flash the ESP32 Firmware
-1. Open [`firmware/esp32/esp32.ino`](firmware/esp32/esp32.ino) in the Arduino IDE or PlatformIO.
+### 1. Flash the ESP32-S3 SuperMini Firmware
+1. Open [`firmware/esp32/esp32.ino`](firmware/esp32/esp32.ino) in the Arduino IDE (with `esp32` by Espressif installed) or PlatformIO.
 2. Install the required Arduino libraries:
    - `WebSockets` (by Markus Sattler)
    - `ArduinoJson` (v6+)
    - `Adafruit SSD1306` & `Adafruit GFX Library`
-3. Select board: **ESP32 Dev Module**.
-4. Flash the code to the ESP32.
+3. Configure Arduino IDE **Tools** settings for **ESP32-S3 SuperMini (`ESP32-S3FH4R2`)**:
+   - **Board:** `ESP32S3 Dev Module`
+   - **USB CDC On Boot:** `Enabled` *(required so Serial Monitor works over the native USB-C port)*
+   - **USB Mode:** `Hardware CDC and JTAG`
+   - **Flash Size:** `4MB (32Mb)`
+   - **Flash Mode:** `QIO 80MHz`
+   - **PSRAM:** `QSPI PSRAM` *(2 MB QSPI; do NOT select OPI PSRAM)*
+   - **CPU Frequency:** `240MHz (WiFi)`
+4. Flash the code to the ESP32-S3 SuperMini over USB-C *(if the port does not enter download mode automatically, hold **BOOT**, press and release **RST**, then release **BOOT**)*.
 5. On initial boot, connect your phone or laptop to the Wi-Fi AP **`RoboDesk-Setup`** (password: `12345678`) and configure your local Wi-Fi and host server endpoint (`ws://<HOST_IP>:8765/ws/robot`).
 
 ---

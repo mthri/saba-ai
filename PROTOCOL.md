@@ -186,7 +186,7 @@ Transmitted by the robot immediately upon establishing a WebSocket connection.
     "device_id": "robo-desk-01",
     "firmware": "rtos-1.0.0",
     "hardware": {
-      "chip": "ESP32-D0WD-V3",
+      "chip": "ESP32-S3",
       "display": "ssd1306_128x64",
       "audio_in": "inmp441_pcm16_16khz",
       "audio_out": "max98357a_pcm16_16khz",
