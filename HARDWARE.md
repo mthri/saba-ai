@@ -11,6 +11,7 @@ The hardware architecture is driven by an **18-pin ESP32-S3 SuperMini** developm
 * **Microphone (Audio In):** INMP441 Omnidirectional MEMS microphone (Digital I2S, Port 0 RX)
 * **Audio Out (DAC/Amp):** MAX98357A Mono Class-D amplifier module (Digital I2S, Port 1 TX)
 * **Speaker:** 4Ω to 8Ω, 2W–3W micro dynamic speaker unit
+* **Touch Sensor:** TTP223 capacitive touch module (3.3V digital output on `GPIO 1`)
 
 ---
 
@@ -49,7 +50,7 @@ Typical orientation viewed from the top (USB-C port at the top, ceramic antenna 
   * **`GPIO 45` / `GPIO 46`** *(underside pads)*: Boot strapping pins (`VDD_SPI`, ROM logging). Avoid.
   * **`GPIO 48`** *(underside pad)*: Connected to the onboard WS2812 RGB NeoPixel LED.
 * **Clean Free Expansion Pins on Side Header:**
-  * **`GPIO 1`**, **`GPIO 2`**, **`GPIO 7`**, and **`GPIO 10`** remain completely free on the 2.54 mm header. All four belong to **`ADC1`** (safe for analog reads even with Wi-Fi active) and support capacitive touch and digital I/O (e.g., for HC-SR04 ultrasonic trigger/echo or capacitive touch input).
+  * **`GPIO 2`**, **`GPIO 7`**, and **`GPIO 10`** remain completely free on the 2.54 mm header. All three belong to **`ADC1`** (safe for analog reads even with Wi-Fi active) and support capacitive touch and digital I/O (e.g., for HC-SR04 ultrasonic trigger/echo). **`GPIO 1`** is assigned to the capacitive touch sensor (`PIN_TOUCH`).
 
 ---
 
@@ -80,6 +81,9 @@ The wiring layout keeps **I2S1 TX (5V Speaker Amplifier)** on `GPIO 4–6` along
 | | SD_MODE | **Unconnected** | Mode / Shutdown | — | Leave unconnected for `(L + R) / 2` mix |
 | **Speaker** | + | **OUT+** | Balanced Audio Output | Differential | Connect directly to speaker positive terminal |
 | | - | **OUT-** | Balanced Audio Output | Differential | Never connect `OUT-` to `GND` or chassis |
+| **TTP223 Touch** | VCC | **3V3** | Power (3.3V Rail) | 3.3V DC | Connect to `3V3` (adjacent to `GND` and `GPIO 1`) |
+| | GND | **GND** | Ground | 0V | Common system ground |
+| | I/O (SIG) | **GPIO 1** | Digital Touch Input | 3.3V Logic | Active `HIGH` on touch (configured with `INPUT_PULLDOWN`) |
 
 ---
 

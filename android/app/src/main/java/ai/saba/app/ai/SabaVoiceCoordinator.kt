@@ -252,6 +252,15 @@ class SabaVoiceCoordinator(
             } else if (currentStage == AssistantStage.STANDBY) {
                 triggerManualWake()
             }
+        } else if (sensor == "touch" && type == "tap") {
+            if (currentStage == AssistantStage.SPEAKING ||
+                currentStage == AssistantStage.PROCESSING_LLM ||
+                currentStage == AssistantStage.PROCESSING_TTS
+            ) {
+                abortCurrentAction()
+            } else if (currentStage == AssistantStage.STANDBY) {
+                triggerManualWake()
+            }
         }
     }
 

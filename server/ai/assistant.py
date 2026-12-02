@@ -140,7 +140,7 @@ class RoboDeskAssistant:
         except Exception as exc:
             print(f'[-] Error setting standby state: {exc}')
 
-        print('[*] Robot entered STANDBY. Say "صبا" or "سبا" or shake to activate.\n')
+        print('[*] Robot entered STANDBY. Say "صبا" or "سبا", touch, or shake to activate.\n')
 
     async def wake_up(self, greet: bool = True) -> None:
         """Wake up the assistant into active conversation mode."""
@@ -383,11 +383,23 @@ class RoboDeskAssistant:
             await self.streamer.stream_pcm_bytes(pcm_bytes)
             await self.streamer.finish_playback()
 
+    async def _cancel_current_task(self) -> None:
+        """Cancel and await any active assistant turn/wake task."""
+        task = self._current_task
+        self._current_task = None
+        if task and not task.done() and task != asyncio.current_task():
+            task.cancel()
+            try:
+                await task
+            except (asyncio.CancelledError, Exception):
+                pass
+
     async def handle_shake_trigger(self, intensity: float) -> None:
         """Handle hardware accelerometer shake event."""
         print(f'\n[*] Shake detected! Intensity: {intensity:.2f}')
         if self.state == AssistantState.STANDBY:
-            await self.wake_up(greet=True)
+            await self._cancel_current_task()
+            self._current_task = asyncio.create_task(self.wake_up(greet=True))
         elif self.state == AssistantState.SPEAKING:
             # Shake acts as barge-in interrupt
             print('[*] Shake detected during speech -> Aborting audio playback.')
@@ -396,10 +408,43 @@ class RoboDeskAssistant:
             await self.session.send_request('face.set_expression', {'name': 'surprised', 'duration_ms': 1500})
             await self.session.send_request('face.blink')
 
+    async def handle_touch_trigger(self) -> None:
+        """Handle capacitive touch sensor tap event.
+
+        - In STANDBY: wakes up into active listening (same as wake word).
+        - While speaking or processing: stops playback/processing and returns to STANDBY.
+        - In ACTIVE_LISTENING: keeps listening and resets the inactivity timer.
+        """
+        print(f'\n[*] Touch sensor tapped! (State: {self.state})')
+
+        if self.session.is_playing_audio:
+            print('[*] Touch detected during session playback -> Stopping and returning to STANDBY.')
+            await self.session.stop_audio_playback()
+            await self.enter_standby(reason='touch_abort')
+            return
+
+        if self.state == AssistantState.STANDBY:
+            self._cancel_inactivity_timer()
+            await self._cancel_current_task()
+            self._current_task = asyncio.create_task(self.wake_up(greet=True))
+        elif self.state in (
+            AssistantState.SPEAKING,
+            AssistantState.PROCESSING_STT,
+            AssistantState.PROCESSING_LLM,
+        ):
+            print('[*] Touch detected during speech/processing -> Stopping and returning to STANDBY.')
+            await self.abort()
+        elif self.state == AssistantState.ACTIVE_LISTENING:
+            self._reset_inactivity_timer()
+            try:
+                await self.session.send_request('face.set_expression', {'name': 'happy', 'duration_ms': 1000})
+                await self.session.send_request('face.blink')
+            except Exception:
+                pass
+
     async def abort(self) -> None:
-        """Abort any ongoing playback and return to listening."""
-        if self._current_task and not self._current_task.done():
-            self._current_task.cancel()
+        """Abort any ongoing playback and return to standby or listening."""
+        await self._cancel_current_task()
         await self.streamer.abort()
         if self.state == AssistantState.ACTIVE_LISTENING:
             await self.start_listening()

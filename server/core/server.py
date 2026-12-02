@@ -112,6 +112,11 @@ class RoboDeskHostServer:
                 intensity = float(data.get('intensity', 1.0))
                 if sensor == 'mpu6050' and trigger_type == 'shake' and session.assistant:
                     asyncio.create_task(session.assistant.handle_shake_trigger(intensity))
+                elif sensor == 'touch' and trigger_type == 'tap':
+                    if session.assistant:
+                        asyncio.create_task(session.assistant.handle_touch_trigger())
+                    elif session.is_playing_audio:
+                        asyncio.create_task(session.stop_audio_playback())
             else:
                 print(f'\n[EVENT] {topic} -> {json.dumps(data)}')
 

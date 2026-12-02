@@ -692,7 +692,7 @@ Transmitted periodically (e.g., every 2000 ms) by the robot to report link perfo
 
 #### `event: sensor.trigger`
 
-Transmitted immediately when physical interaction thresholds are reached (e.g., MPU6050 bump/tilt or HC-SR04 proximity trigger).
+Transmitted immediately when physical interaction thresholds are reached (e.g., capacitive touch tap, MPU6050 bump/tilt, or HC-SR04 proximity trigger).
 
 ```json
 {
@@ -700,12 +700,11 @@ Transmitted immediately when physical interaction thresholds are reached (e.g., 
   "kind": "event",
   "topic": "sensor.trigger",
   "data": {
-    "sensor": "mpu6050",
-    "type": "shake",
-    "intensity": 2.85
+    "sensor": "touch",
+    "type": "tap",
+    "intensity": 1.0
   }
 }
-
 ```
 
 ---

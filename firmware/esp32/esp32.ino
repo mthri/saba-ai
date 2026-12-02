@@ -47,6 +47,10 @@ const char* AP_PASS = "12345678";
 #define PIN_SPK_LRC     4
 #define PIN_SPK_BCLK    5
 #define PIN_SPK_DIN     6
+
+// Capacitive Touch Sensor (TTP223 / Digital Touch Output, 3.3V)
+#define PIN_TOUCH          1
+#define TOUCH_ACTIVE_STATE HIGH
 #else
 // Legacy 30-Pin ESP32 Dev Module (ESP32-D0WD-V3)
 // Side 1 (3.3V Rail): OLED SSD1306
@@ -64,6 +68,10 @@ const char* AP_PASS = "12345678";
 #define PIN_SPK_LRC     27
 #define PIN_SPK_BCLK    26
 #define PIN_SPK_DIN     25
+
+// Capacitive Touch Sensor (TTP223 / Digital Touch Output, 3.3V)
+#define PIN_TOUCH          32
+#define TOUCH_ACTIVE_STATE HIGH
 #endif
 
 // --- Audio & Buffer Tuning ---
@@ -79,6 +87,8 @@ const char* AP_PASS = "12345678";
 #define SPK_MUTE_HOLD_MS      150       // Hold mic muted after last speaker write
 #define TONE_FADE_FRAMES      64        // 4ms envelope fade to prevent clicks
 #define TELEMETRY_INTERVAL_MS 2000      // Periodic telemetry interval
+#define TOUCH_DEBOUNCE_MS     40        // Debounce window for capacitive touch sensor
+#define TOUCH_COOLDOWN_MS     450       // Minimum interval between touch triggers
 
 // ============================================================================
 // Persistent Configuration Manager (NVS)
@@ -1328,6 +1338,11 @@ uint32_t lastTelemetryMs      = 0;
 uint32_t pendingRebootAtMs    = 0;
 String serialLineBuffer       = "";
 
+bool     touchRawPrev         = false;
+bool     touchStableState     = false;
+uint32_t touchChangedMs       = 0;
+uint32_t lastTouchTrigMs      = 0;
+
 void enterConfigMode();
 void startNormalOperation();
 
@@ -1496,6 +1511,7 @@ void sendSystemHello() {
     JsonArray sensors = hw["sensors"].to<JsonArray>();
     if (isGyroPresent())       sensors.add("mpu6050");
     if (isUltrasonicPresent()) sensors.add("hcsr04");
+    sensors.add("touch");
 
     sendRdpEvent("system.hello", dataDoc);
 }
@@ -1516,6 +1532,54 @@ void sendPeriodicTelemetry() {
     dataDoc["spk_level"]          = serialized(String((float)audio.spkLevel, 3));
 
     sendRdpEvent("sensor.telemetry", dataDoc);
+}
+
+void initTouchSensor() {
+    pinMode(PIN_TOUCH, (TOUCH_ACTIVE_STATE == HIGH) ? INPUT_PULLDOWN : INPUT_PULLUP);
+    touchRawPrev     = (digitalRead(PIN_TOUCH) == TOUCH_ACTIVE_STATE);
+    touchStableState = touchRawPrev;
+    touchChangedMs   = millis();
+}
+
+void handleLocalTouchTap() {
+    Serial.println("[TOUCH] Capacitive touch detected!");
+
+    bool wasSpeaking = audio.isSpeakerActive();
+    if (wasSpeaking) {
+        // Silence local speaker immediately before host RPC round-trip arrives
+        audio.abortPlayback();
+    }
+
+    if (wsConnected) {
+        JsonDocument dataDoc;
+        dataDoc["sensor"]    = "touch";
+        dataDoc["type"]      = "tap";
+        dataDoc["intensity"] = 1.0f;
+        sendRdpEvent("sensor.trigger", dataDoc);
+    } else if (!wasSpeaking) {
+        face.setExpressionByName("happy", 1500);
+        face.triggerBlink();
+        audio.playTone(1046.5f, 90, 0.2f);
+    }
+}
+
+void pollTouchSensor() {
+    if (inConfigMode) return;
+    uint32_t now = millis();
+    bool rawActive = (digitalRead(PIN_TOUCH) == TOUCH_ACTIVE_STATE);
+
+    if (rawActive != touchRawPrev) {
+        touchRawPrev   = rawActive;
+        touchChangedMs = now;
+    }
+
+    if ((now - touchChangedMs) >= TOUCH_DEBOUNCE_MS && rawActive != touchStableState) {
+        touchStableState = rawActive;
+        if (touchStableState && (now - lastTouchTrigMs) >= TOUCH_COOLDOWN_MS) {
+            lastTouchTrigMs = now;
+            handleLocalTouchTap();
+        }
+    }
 }
 
 static size_t decodeBase64(const char* input, uint8_t* output, size_t maxLen) {
@@ -1626,6 +1690,11 @@ void handleRdpJsonMessage(uint8_t* payload, size_t length) {
         JsonObject mGyr = mods["gyro"].to<JsonObject>();
         mGyr["present"] = gyrOk;
         mGyr["enabled"] = gyrOk && sensorsEnabled;
+
+        JsonObject mTouch = mods["touch"].to<JsonObject>();
+        mTouch["present"] = true;
+        mTouch["enabled"] = true;
+        mTouch["pin"]     = PIN_TOUCH;
 
         sendRdpResponseOk(reqId, resultDoc);
     }
@@ -1855,6 +1924,7 @@ void printHelp() {
     Serial.println("  /text <msg>                  : Show 5s large full-screen text on OLED");
     Serial.println("  /tone <freq> <ms>            : Play test tone on speaker");
     Serial.println("  /echo                        : Run 1-sec Mic-to-Speaker echo test");
+    Serial.println("  /touch                       : Simulate capacitive touch tap");
     Serial.println("  /reboot                      : Restart ESP32\n");
 }
 
@@ -1877,9 +1947,11 @@ void printStatus() {
                   audio.micPowerEnabled ? "ON" : "OFF",
                   audio.spkPowerEnabled ? "ON" : "OFF",
                   face.displayPowerEnabled ? "ON" : "OFF");
-    Serial.printf("  Sensors Status : Gyro(MPU6050)=%s, Proximity(HC-SR04)=%s\n",
+    Serial.printf("  Sensors Status : Gyro(MPU6050)=%s, Proximity(HC-SR04)=%s, Touch(GPIO %d)=%s\n",
                   isGyroPresent() ? "ATTACHED" : "NOT_FOUND",
-                  isUltrasonicPresent() ? "ATTACHED" : "NOT_FOUND");
+                  isUltrasonicPresent() ? "ATTACHED" : "NOT_FOUND",
+                  PIN_TOUCH,
+                  (digitalRead(PIN_TOUCH) == TOUCH_ACTIVE_STATE) ? "TOUCHED" : "IDLE");
     Serial.printf("  Master Volume  : %.2f\n", (float)audio.masterVolume);
     Serial.printf("  Mic drops      : %u\n", (unsigned)audio.micDrops);
     Serial.printf("  Speaker drops  : %u\n", (unsigned)audio.spkDrops);
@@ -1911,6 +1983,8 @@ void processSerialCommand(String line) {
         face.setExpressionByName("surprised");
         audio.runEchoTest(streamMicToHost);
         face.setExpressionByName("normal");
+    } else if (line.equalsIgnoreCase("/touch")) {
+        handleLocalTouchTap();
     } else if (line.startsWith("/set_wifi ")) {
         String args = line.substring(10);
         args.trim();
@@ -2017,6 +2091,10 @@ void setup() {
     Serial.flush();
     audio.begin();
 
+    Serial.println("[BOOT] Initializing Capacitive Touch Sensor...");
+    Serial.flush();
+    initTouchSensor();
+
     Serial.println("[BOOT] Loading NVS config...");
     Serial.flush();
     cfg.load();
@@ -2054,6 +2132,7 @@ void loop() {
     }
 
     webSocket.loop();
+    pollTouchSensor();
     pumpMicToNetwork();
     sendPeriodicTelemetry();
 
